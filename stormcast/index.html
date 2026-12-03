@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Sora:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/tool-chrome.css">
+<style>
+  .valid-time { margin: 2px 0 14px; font-size: 15px; }
+  .valid-time strong {
+    font-variant-numeric: tabular-nums;
+    color: var(--accent-cool);
+  }
+  .slider-wrap > button:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .slider-wrap > button:disabled:hover {
+    background: var(--panel-2);
+    border-color: var(--border);
+  }
+  #play[aria-pressed="true"] {
+    background: var(--ink);
+    color: #fff;
+    border-color: var(--ink);
+  }
+  .key h3 {
+    font-family: var(--display);
+    font-size: 13.5px;
+    font-weight: 600;
+    margin: 16px 0 6px;
+    color: var(--ink);
+  }
+  .key h3:first-of-type { margin-top: 2px; }
+  .credit { margin: 28px 0 4px; font-size: 13px; color: #5c6570; }
+</style>
+<title>StormCast Forecast</title>
+</head>
+<body>
+  <header class="site-header">
+    <div class="site-header__inner">
+      <a class="wordmark" href="/">
+        <span class="wordmark__mark" aria-hidden="true"></span>
+        Weather Programmer
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="/#diagnostics">Diagnostics</a>
+        <a href="/#forecasts">Forecasts</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="page">
+    <p class="eyebrow"><a href="/">Weather Programmer</a> / stormcast</p>
+    <h1>StormCast Forecast</h1>
+    <p class="lede">
+      Hourly 2 m temperature and composite reflectivity for the northwest Gulf,
+      each drawn with 10 m wind barbs. Temperature is in °F and wind is in knots.
+    </p>
+    <p class="status" id="status">Loading latest init…</p>
+
+    <div class="controls">
+      <div class="control">
+        <span class="control-label">Graphic</span>
+        <div class="seg" id="field-seg" role="group" aria-label="Graphic">
+          <button type="button" data-field="t2m" aria-pressed="true">Temperature</button>
+          <button type="button" data-field="refc" aria-pressed="false">Reflectivity</button>
+        </div>
+      </div>
+      <div class="control">
+        <span class="control-label">Ensemble</span>
+        <div class="seg" id="series-seg" role="group" aria-label="Ensemble member">
+          <button type="button" data-series="mean" aria-pressed="true">Mean</button>
+          <button type="button" data-series="member-0" aria-pressed="false">Member 1</button>
+          <button type="button" data-series="member-1" aria-pressed="false">Member 2</button>
+          <button type="button" data-series="member-2" aria-pressed="false">Member 3</button>
+          <button type="button" data-series="member-3" aria-pressed="false">Member 4</button>
+        </div>
+      </div>
+      <div class="slider-wrap">
+        <label for="lead">Lead</label>
+        <input type="range" id="lead" min="0" max="6" step="1" value="0" disabled aria-label="Forecast lead">
+        <span class="valid" id="lead-label">f00</span>
+        <button id="play" type="button" disabled>Play</button>
+        <button id="stop" type="button" disabled>Stop</button>
+      </div>
+    </div>
+    <p class="status valid-time" id="valid">Loading valid time…</p>
+
+    <div class="frame is-empty" id="frame">
+      <img id="map" alt="StormCast forecast map">
+      <p class="empty" id="empty"><strong>StormCast</strong> is loading the latest run.</p>
+    </div>
+    <p class="hint" id="hint">Play loops f00 through f06 until Stop. Left and right arrow keys step one hour.</p>
+
+    <div class="key">
+      <h2>How to read this</h2>
+      <h3>Temperature</h3>
+      <p>The fill is 2 m temperature in °F. The barbs are 10 m wind in knots: a half barb is 5 knots, a full barb is 10 knots, and a pennant is 50 knots. The same barbs are drawn on the reflectivity map.</p>
+      <h3>Reflectivity</h3>
+      <p>The fill is composite reflectivity in dBZ. Values below 0 dBZ are left blank.</p>
+      <h3>Ensemble</h3>
+      <p>Mean is the average of the four members. Member 1 through Member 4 are those members on their own (members 0–3). For reflectivity, blank clear-air points are left out of the mean.</p>
+      <h3>Time</h3>
+      <p>Frames are hourly from the initialization, f00, through six hours later, f06. Play repeats that loop until Stop. The valid time next to the player is in your local time zone. The clock drawn on the map is that same instant in UTC.</p>
+      <h3>Domain</h3>
+      <p id="domain">The map covers 25.4–34.6°N, 100.6–89.0°W.</p>
+    </div>
+    <p class="credit">StormCast-CONUS ensemble (NVIDIA Earth2Studio), initialized from HRRR with GFS conditioning.</p>
+  </div>
+
+  <footer class="site-footer">
+    <div class="site-footer__inner">
+      <div><strong>Weather Programmer</strong></div>
+      <div>© 2026</div>
+    </div>
+  </footer>
+
+  <script>
+    const PLAY_MS = 800;
+    const FIELD_LABELS = {
+      t2m: "Temperature",
+      refc: "Reflectivity",
+    };
+    const FIELD_NAMES = {
+      t2m: "2 m temperature",
+      refc: "composite reflectivity",
+    };
+    const FIELD_UNITS = {
+      t2m: "°F",
+      refc: "dBZ",
+    };
+
+    const state = {
+      catalog: null,
+      field: "t2m",
+      series: "mean",
+      index: 0,
+      playing: false,
+      timer: null,
+    };
+
+    const leadInput = document.getElementById("lead");
+    const playButton = document.getElementById("play");
+    const stopButton = document.getElementById("stop");
+    const mapImage = document.getElementById("map");
+
+    function frames() {
+      return state.catalog && Array.isArray(state.catalog.frames) ? state.catalog.frames : [];
+    }
+
+    function currentFrame() {
+      return frames()[state.index] || null;
+    }
+
+    function partsIn(iso, timeZone, options) {
+      const date = new Date(iso);
+      if (Number.isNaN(date.getTime())) return null;
+      const parts = new Intl.DateTimeFormat("en-GB", { timeZone, ...options }).formatToParts(date);
+      const out = {};
+      parts.forEach((part) => { out[part.type] = part.value; });
+      return out;
+    }
+
+    function fmtInit(iso) {
+      const part = partsIn(iso, "UTC", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      });
+      if (!part) return iso;
+      return `${part.hour}:${part.minute} UTC ${part.day} ${part.month} ${part.year}`;
+    }
+
+    function fmtValid(iso) {
+      const date = new Date(iso);
+      if (Number.isNaN(date.getTime())) return iso;
+      return new Intl.DateTimeFormat(undefined, {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+        timeZoneName: "short",
+      }).format(date);
+    }
+
+    function leadText(frame) {
+      const hours = frame && Number.isFinite(frame.lead_hours) ? frame.lead_hours : state.index;
+      return `f${String(hours).padStart(2, "0")}`;
+    }
+
+    function fmtBox(box) {
+      if (!box) return "";
+      const num = (value) => Math.abs(Number(value)).toFixed(1);
+      const lat = (south, north) => {
+        if (south >= 0 && north >= 0) return `${num(south)}–${num(north)}°N`;
+        if (south <= 0 && north <= 0) return `${num(north)}–${num(south)}°S`;
+        return `${num(south)}°S–${num(north)}°N`;
+      };
+      const lon = (west, east) => {
+        if (west <= 0 && east <= 0) return `${num(west)}–${num(east)}°W`;
+        if (west >= 0 && east >= 0) return `${num(west)}–${num(east)}°E`;
+        return `${num(west)}°W–${num(east)}°E`;
+      };
+      return `${lat(Number(box.south), Number(box.north))}, ${lon(Number(box.west), Number(box.east))}`;
+    }
+
+    function frameSrc(frame, field, series) {
+      const images = frame && frame.images ? frame.images[field] : null;
+      const rel = images ? images[series] : "";
+      if (!rel) return "";
+      const version = state.catalog && state.catalog.generated_at_utc;
+      return version ? `${rel}?v=${encodeURIComponent(version)}` : rel;
+    }
+
+    const warmed = new Set();
+    function preload(src) {
+      if (!src || warmed.has(src)) return;
+      warmed.add(src);
+      const image = new Image();
+      image.src = src;
+    }
+
+    function warm() {
+      const fields = state.catalog && Array.isArray(state.catalog.fields) && state.catalog.fields.length
+        ? state.catalog.fields
+        : [state.field];
+      frames().forEach((frame) => {
+        fields.forEach((field) => preload(frameSrc(frame, field, state.series)));
+      });
+    }
+
+    function seriesList() {
+      const listed = state.catalog && Array.isArray(state.catalog.series) ? state.catalog.series : [];
+      if (listed.length) return listed;
+      return [
+        { id: "mean", label: "Mean" },
+        { id: "member-0", label: "Member 1" },
+        { id: "member-1", label: "Member 2" },
+        { id: "member-2", label: "Member 3" },
+        { id: "member-3", label: "Member 4" },
+      ];
+    }
+
+    function fieldList() {
+      const listed = state.catalog && Array.isArray(state.catalog.fields) ? state.catalog.fields : [];
+      const ids = listed.length ? listed : ["t2m", "refc"];
+      return ids.map((id) => ({ id, label: FIELD_LABELS[id] || id }));
+    }
+
+    function fillSeg(container, items, attr, current, onPick) {
+      container.replaceChildren();
+      items.forEach((item) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = item.label;
+        button.setAttribute(attr, item.id);
+        button.setAttribute("aria-pressed", item.id === current ? "true" : "false");
+        button.addEventListener("click", () => onPick(item.id));
+        container.appendChild(button);
+      });
+    }
+
+    function paintPressed(container, attr, current) {
+      container.querySelectorAll(`[${attr}]`).forEach((button) => {
+        button.setAttribute("aria-pressed", button.getAttribute(attr) === current ? "true" : "false");
+      });
+    }
+
+    function buildControls() {
+      const fields = fieldList();
+      const series = seriesList();
+      if (!fields.some((item) => item.id === state.field)) state.field = fields[0].id;
+      if (!series.some((item) => item.id === state.series)) state.series = series[0].id;
+      fillSeg(document.getElementById("field-seg"), fields, "data-field", state.field, (id) => {
+        state.field = id;
+        paintPressed(document.getElementById("field-seg"), "data-field", id);
+        warm();
+        render();
+      });
+      fillSeg(document.getElementById("series-seg"), series, "data-series", state.series, (id) => {
+        state.series = id;
+        paintPressed(document.getElementById("series-seg"), "data-series", id);
+        warm();
+        render();
+      });
+    }
+
+    function syncTransport() {
+      const count = frames().length;
+      playButton.disabled = state.playing || count < 2;
+      playButton.setAttribute("aria-pressed", state.playing ? "true" : "false");
+      stopButton.disabled = !state.playing;
+      leadInput.disabled = count < 2;
+      leadInput.max = String(Math.max(count - 1, 0));
+      leadInput.value = String(Math.min(state.index, Math.max(count - 1, 0)));
+    }
+
+    function showMissing(message) {
+      document.getElementById("frame").classList.add("is-empty");
+      document.getElementById("empty").innerHTML = message;
+      mapImage.removeAttribute("src");
+    }
+
+    function render() {
+      const catalog = state.catalog;
+      const status = document.getElementById("status");
+      const valid = document.getElementById("valid");
+      const frame = currentFrame();
+      if (!catalog) {
+        status.textContent = "StormCast forecast not published yet";
+        valid.textContent = "Valid time unavailable.";
+        showMissing("<strong>StormCast</strong> has not been published for this run yet.");
+        syncTransport();
+        return;
+      }
+      status.textContent = catalog.init_time_utc
+        ? `StormCast run of ${fmtInit(catalog.init_time_utc)}`
+        : "StormCast";
+      const box = fmtBox(catalog.box);
+      if (box) document.getElementById("domain").textContent = `The map covers ${box}.`;
+      syncTransport();
+      if (!frame) {
+        valid.textContent = "Valid time unavailable.";
+        document.getElementById("lead-label").textContent = "f00";
+        showMissing("<strong>This run</strong> has no forecast frames yet.");
+        return;
+      }
+      const when = frame.valid_time_utc ? fmtValid(frame.valid_time_utc) : "";
+      const lead = leadText(frame);
+      document.getElementById("lead-label").textContent = lead;
+      valid.innerHTML = when ? `Valid <strong>${when}</strong>` : "Valid time unavailable.";
+      leadInput.setAttribute("aria-valuetext", when ? `${lead}, ${when}` : lead);
+      const src = frameSrc(frame, state.field, state.series);
+      const name = FIELD_NAMES[state.field] || state.field;
+      const unit = FIELD_UNITS[state.field] || "";
+      const series = seriesList().find((item) => item.id === state.series);
+      const who = series ? series.label : state.series;
+      mapImage.alt = `${who} ${name}${unit ? ` in ${unit}` : ""} with 10 m wind barbs in knots, valid ${when}, lead ${lead}`;
+      if (!src) {
+        showMissing("<strong>This frame</strong> is not in the published run.");
+        return;
+      }
+      if (mapImage.getAttribute("src") !== src) mapImage.src = src;
+      document.getElementById("frame").classList.remove("is-empty");
+    }
+
+    function startPlay() {
+      if (state.playing || frames().length < 2) return;
+      state.playing = true;
+      syncTransport();
+      state.timer = setInterval(() => {
+        const count = frames().length;
+        if (count < 2) {
+          stopPlay();
+          return;
+        }
+        state.index = (state.index + 1) % count;
+        render();
+      }, PLAY_MS);
+    }
+
+    function stopPlay() {
+      if (state.timer) {
+        clearInterval(state.timer);
+        state.timer = null;
+      }
+      if (!state.playing) return;
+      state.playing = false;
+      syncTransport();
+    }
+
+    mapImage.addEventListener("load", () => {
+      if (mapImage.getAttribute("src")) document.getElementById("frame").classList.remove("is-empty");
+    });
+    mapImage.addEventListener("error", () => {
+      if (!mapImage.getAttribute("src")) return;
+      document.getElementById("frame").classList.add("is-empty");
+      document.getElementById("empty").innerHTML = "<strong>This frame</strong> is not in the published run.";
+    });
+
+    leadInput.addEventListener("input", () => {
+      stopPlay();
+      state.index = Number(leadInput.value);
+      render();
+    });
+    playButton.addEventListener("click", startPlay);
+    stopButton.addEventListener("click", stopPlay);
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+      const target = event.target;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")) return;
+      const count = frames().length;
+      if (!count) return;
+      event.preventDefault();
+      stopPlay();
+      const step = event.key === "ArrowRight" ? 1 : -1;
+      state.index = Math.min(count - 1, Math.max(0, state.index + step));
+      render();
+    });
+
+    fetch("latest.json")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((catalog) => {
+        state.catalog = catalog;
+        buildControls();
+        warm();
+        render();
+      })
+      .catch(() => render());
+  </script>
+</body>
+</html>
