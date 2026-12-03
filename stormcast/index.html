@@ -26,6 +26,18 @@
     color: #fff;
     border-color: var(--ink);
   }
+  #series-seg button:disabled,
+  #series-seg button:disabled[aria-pressed="true"],
+  #series-seg button:disabled:hover,
+  #series-seg button:disabled[aria-pressed="true"]:hover {
+    opacity: 0.4;
+    cursor: default;
+    color: var(--muted);
+    background: transparent;
+  }
+  #ensemble-control.is-inactive .control-label {
+    opacity: 0.4;
+  }
   .key h3 {
     font-family: var(--display);
     font-size: 13.5px;
@@ -103,7 +115,7 @@
       <h3>Reflectivity</h3>
       <p>The fill is composite reflectivity in dBZ. Values below 0 dBZ are left blank.</p>
       <h3>LPMM</h3>
-      <p>LPMM is the localized probability matched mean of the four reflectivity members. It keeps the shape of the ensemble mean and restores the members' dBZ inside a neighborhood of about 60 km, so the high values are not averaged away. The barbs are the mean 10 m wind. Values below 0 dBZ are left blank. This graphic has no member switch.</p>
+      <p>LPMM is the localized probability matched mean of the four reflectivity members. It keeps the shape of the ensemble mean and restores the members' dBZ inside a neighborhood of about 60 km, so the high values are not averaged away. The barbs are the mean 10 m wind. Values below 0 dBZ are left blank. Mean and Member 1–4 are turned off for this graphic.</p>
       <h3>Ensemble</h3>
       <p>Mean is the average of the four members. Member 1 through Member 4 are those members on their own (members 0–3). For reflectivity, blank clear-air points are left out of the mean.</p>
       <h3>Time</h3>
@@ -287,6 +299,16 @@
       });
     }
 
+    function syncMembers() {
+      const inactive = state.field === "lpmm";
+      const control = document.getElementById("ensemble-control");
+      control.hidden = false;
+      control.classList.toggle("is-inactive", inactive);
+      document.querySelectorAll("#series-seg button").forEach((button) => {
+        button.disabled = inactive;
+      });
+    }
+
     function buildControls() {
       const fields = fieldList();
       const series = seriesList();
@@ -326,6 +348,7 @@
       const catalog = state.catalog;
       const status = document.getElementById("status");
       const valid = document.getElementById("valid");
+      syncMembers();
       const frame = currentFrame();
       if (!catalog) {
         status.textContent = "StormCast forecast not published yet";
@@ -351,9 +374,6 @@
       document.getElementById("lead-label").textContent = lead;
       valid.innerHTML = when ? `Valid <strong>${when}</strong>` : "Valid time unavailable.";
       leadInput.setAttribute("aria-valuetext", when ? `${lead}, ${when}` : lead);
-      const images = frame.images ? frame.images[state.field] : null;
-      const ensemble = document.getElementById("ensemble-control");
-      ensemble.hidden = !images || Object.keys(images).length < 2;
       const src = frameSrc(frame, state.field);
       const name = FIELD_NAMES[state.field] || state.field;
       const unit = FIELD_UNITS[state.field] || "";
