@@ -58,6 +58,7 @@
     <p class="lede">
       Hourly 2 m temperature and composite reflectivity for the northwest Gulf,
       each drawn with 10 m wind barbs. Temperature is in °F and wind is in knots.
+      LPMM is the localized probability matched mean of reflectivity.
     </p>
     <p class="status" id="status">Loading latest init…</p>
 
@@ -69,7 +70,7 @@
           <button type="button" data-field="refc" aria-pressed="false">Reflectivity</button>
         </div>
       </div>
-      <div class="control">
+        <div class="control" id="ensemble-control">
         <span class="control-label">Ensemble</span>
         <div class="seg" id="series-seg" role="group" aria-label="Ensemble member">
           <button type="button" data-series="mean" aria-pressed="true">Mean</button>
@@ -101,10 +102,12 @@
       <p>The fill is 2 m temperature in °F. The barbs are 10 m wind in knots: a half barb is 5 knots, a full barb is 10 knots, and a pennant is 50 knots. The same barbs are drawn on the reflectivity map.</p>
       <h3>Reflectivity</h3>
       <p>The fill is composite reflectivity in dBZ. Values below 0 dBZ are left blank.</p>
+      <h3>LPMM</h3>
+      <p>LPMM is the localized probability matched mean of the four reflectivity members. It keeps the shape of the ensemble mean and restores the members' dBZ inside a neighborhood of about 60 km, so the high values are not averaged away. The barbs are the mean 10 m wind. Values below 0 dBZ are left blank. This graphic has no member switch.</p>
       <h3>Ensemble</h3>
       <p>Mean is the average of the four members. Member 1 through Member 4 are those members on their own (members 0–3). For reflectivity, blank clear-air points are left out of the mean.</p>
       <h3>Time</h3>
-      <p>Frames are hourly from the initialization, f00, through six hours later, f06. Play repeats that loop until Stop. The valid time next to the player is in your local time zone. The clock drawn on the map is that same instant in UTC.</p>
+      <p>Frames are hourly from the initialization, f00, through six hours later, f06. Play repeats that loop until Stop. The valid time next to the player is in your local time zone. The clock drawn on the map is Central Time.</p>
       <h3>Domain</h3>
       <p id="domain">The map covers 25.4–34.6°N, 100.6–89.0°W.</p>
     </div>
@@ -123,14 +126,17 @@
     const FIELD_LABELS = {
       t2m: "Temperature",
       refc: "Reflectivity",
+      lpmm: "LPMM",
     };
     const FIELD_NAMES = {
       t2m: "2 m temperature",
       refc: "composite reflectivity",
+      lpmm: "localized probability matched mean of composite reflectivity",
     };
     const FIELD_UNITS = {
       t2m: "°F",
       refc: "dBZ",
+      lpmm: "dBZ",
     };
 
     const state = {
@@ -211,9 +217,17 @@
       return `${lat(Number(box.south), Number(box.north))}, ${lon(Number(box.west), Number(box.east))}`;
     }
 
-    function frameSrc(frame, field, series) {
+    function seriesFor(frame, field) {
       const images = frame && frame.images ? frame.images[field] : null;
-      const rel = images ? images[series] : "";
+      if (!images) return state.series;
+      if (images[state.series]) return state.series;
+      const keys = Object.keys(images);
+      return keys.length === 1 ? keys[0] : state.series;
+    }
+
+    function frameSrc(frame, field) {
+      const images = frame && frame.images ? frame.images[field] : null;
+      const rel = images ? images[seriesFor(frame, field)] : "";
       if (!rel) return "";
       const version = state.catalog && state.catalog.generated_at_utc;
       return version ? `${rel}?v=${encodeURIComponent(version)}` : rel;
@@ -232,7 +246,7 @@
         ? state.catalog.fields
         : [state.field];
       frames().forEach((frame) => {
-        fields.forEach((field) => preload(frameSrc(frame, field, state.series)));
+        fields.forEach((field) => preload(frameSrc(frame, field)));
       });
     }
 
@@ -337,12 +351,16 @@
       document.getElementById("lead-label").textContent = lead;
       valid.innerHTML = when ? `Valid <strong>${when}</strong>` : "Valid time unavailable.";
       leadInput.setAttribute("aria-valuetext", when ? `${lead}, ${when}` : lead);
-      const src = frameSrc(frame, state.field, state.series);
+      const images = frame.images ? frame.images[state.field] : null;
+      const ensemble = document.getElementById("ensemble-control");
+      ensemble.hidden = !images || Object.keys(images).length < 2;
+      const src = frameSrc(frame, state.field);
       const name = FIELD_NAMES[state.field] || state.field;
       const unit = FIELD_UNITS[state.field] || "";
-      const series = seriesList().find((item) => item.id === state.series);
-      const who = series ? series.label : state.series;
-      mapImage.alt = `${who} ${name}${unit ? ` in ${unit}` : ""} with 10 m wind barbs in knots, valid ${when}, lead ${lead}`;
+      const shown = seriesFor(frame, state.field);
+      const series = seriesList().find((item) => item.id === shown);
+      const who = series ? `${series.label} ` : "";
+      mapImage.alt = `${who}${name}${unit ? ` in ${unit}` : ""} with 10 m wind barbs in knots, valid ${when}, lead ${lead}`;
       if (!src) {
         showMissing("<strong>This frame</strong> is not in the published run.");
         return;
