@@ -1,0 +1,53 @@
+name: Deploy StormCast page
+
+# Live weatherprogrammer.com is S3 + CloudFront. This copies stormcast/index.html
+# there whenever it changes on main. The forecast data under stormcast/
+# (latest.json, the PNGs and webmap/) is uploaded by the stormcast repo and is
+# never touched here.
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "stormcast/index.html"
+      - ".github/workflows/deploy-stormcast-page.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-stormcast-page
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
+
+      - name: Upload stormcast/index.html to S3 / CloudFront
+        env:
+          WEATHERPROGRAMMER_S3_BUCKET: weatherprogrammer.com
+          WEATHERPROGRAMMER_CLOUDFRONT_ID: ${{ secrets.WEATHERPROGRAMMER_CLOUDFRONT_ID }}
+        run: |
+          set -euo pipefail
+          aws s3 cp stormcast/index.html \
+            "s3://${WEATHERPROGRAMMER_S3_BUCKET}/stormcast/index.html" \
+            --cache-control "public, max-age=60, must-revalidate" \
+            --content-type "text/html; charset=utf-8"
+          if [[ -z "${WEATHERPROGRAMMER_CLOUDFRONT_ID:-}" ]]; then
+            echo "WEATHERPROGRAMMER_CLOUDFRONT_ID unset; skipping invalidation"
+            exit 0
+          fi
+          REF="stormcast-${GITHUB_RUN_ID}-$(date -u +%Y%m%d%H%M%S)"
+          aws cloudfront create-invalidation \
+            --distribution-id "$WEATHERPROGRAMMER_CLOUDFRONT_ID" \
+            --invalidation-batch "{\"Paths\":{\"Quantity\":2,\"Items\":[\"/stormcast/\",\"/stormcast/index.html\"]},\"CallerReference\":\"${REF}\"}"
