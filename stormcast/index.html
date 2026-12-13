@@ -32,6 +32,14 @@ button{font:inherit;color:inherit}
 #brand .home:hover{color:var(--accent)}
 #brand small{color:var(--muted);font-size:12.5px;display:block;margin-top:3px}
 #panel{position:absolute;top:84px;left:12px;z-index:5;width:290px;padding:6px 14px 14px;max-height:calc(100% - 196px);overflow:auto}
+.phead{display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;padding:8px 0 2px;cursor:pointer;text-align:left;min-height:36px}
+.phead b{font-size:13.5px;font-weight:600}
+.phead .sum{flex:1;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.phead svg{width:18px;height:18px;fill:var(--muted);transition:transform .15s}
+#panel.collapsed{padding-bottom:6px}
+#panel.collapsed .pbody{display:none}
+#panel.collapsed .phead svg{transform:rotate(180deg)}
+#panel:not(.collapsed) .phead .sum{visibility:hidden}
 .grp{padding-top:10px}
 .grp>label,.grp>.lab{display:block;font-size:12px;color:var(--muted);margin-bottom:5px;font-weight:500}
 .seg{display:flex;flex-wrap:wrap;gap:3px;padding:3px;border-radius:10px;background:var(--chip)}
@@ -113,6 +121,8 @@ details.more summary::before{content:"▸ "}details.more[open] summary::before{c
   #brand small{display:none}
   #panel{top:auto;bottom:150px;left:8px;right:8px;width:auto;max-height:34vh}
   #legend{display:none}
+  .phead svg{transform:rotate(180deg)}
+  #panel.collapsed .phead svg{transform:none}
   #timeline{bottom:8px;flex-wrap:wrap}
   #now{flex-basis:100%;order:-1;display:flex;gap:8px;align-items:baseline}
   #point{left:8px;right:8px;width:auto;top:auto;bottom:150px;max-height:50vh;overflow:auto}
@@ -174,7 +184,8 @@ const LUTS = { dbz: lut(c => rampAt(DBZ, dbzOf(c), false)), temp: lut(c => rampA
 const cssColor = (L, c) => `rgb(${L[c*4]},${L[c*4+1]},${L[c*4+2]})`;
 const inkOn = (L, c) => (L[c*4] * .3 + L[c*4+1] * .59 + L[c*4+2] * .11) > 150 ? '#14202e' : '#fff';
 
-const state = { layer:'lpmm', series:'mean', wind:'flow', opacity:.85, counties:true, labels:true, speed:'normal', lead:0, playing:false, pin:null, exporting:false };
+const savedPanel = (() => { try { return localStorage.getItem('stormcast.panel'); } catch { return null; } })();
+const state = { panelOpen: savedPanel ? savedPanel === 'open' : innerWidth > 760, layer:'lpmm', series:'mean', wind:'flow', opacity:.85, counties:true, labels:true, speed:'normal', lead:0, playing:false, pin:null, exporting:false };
 let META, W, H, B, store = {}, geo = {}, cities = [], map, mapReady = false;
 const mY = lat => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
 
@@ -251,7 +262,7 @@ const polyMask = () => ({ type:'Feature', geometry:{ type:'Polygon', coordinates
 const fitPad = () => innerWidth > 900 ? { top:60, bottom:100, left:310, right:250 } : innerWidth > 760 ? { top:60, bottom:100, left:310, right:60 } : { top:60, bottom:160, left:20, right:20 };
 function initMap() {
   map = new maplibregl.Map({ container:'map', attributionControl:false, dragRotate:false, pitchWithRotate:false, minZoom:4.3, maxZoom:10, preserveDrawingBuffer:true,
-    bounds:[[B[0],B[1]],[B[2],B[3]]], fitBoundsOptions:{ padding:fitPad() }, maxBounds:[[B[0]-8,B[1]-5],[B[2]+8,B[3]+5]],
+    bounds:[[B[0],B[1]],[B[2],B[3]]], fitBoundsOptions:{ padding:fitPad() }, maxBounds:[[B[0]-12,B[1]-12],[B[2]+12,B[3]+12]],
     style:{ version:8, sources:{}, layers:[{ id:'bg', type:'background', paint:{ 'background-color':T.water } }] } });
   map.touchZoomRotate.disableRotation();
   map.addControl(new maplibregl.NavigationControl({ showCompass:false }), 'top-right');
@@ -604,7 +615,9 @@ async function exportGif() {
 function renderPanel() {
   const seg = g => `<div class="grp"><div class="lab">${g.label}</div><div class="seg" role="group" aria-label="${g.label}">${g.opts.map(([v, t]) => `<button data-k="${g.id}" data-v="${v}" aria-pressed="${state[g.id] === v}" ${g.off ? 'disabled' : ''}>${t}</button>`).join('')}</div></div>`;
   const open = $('#panel details')?.open, note = $('#exportNote')?.textContent || '';
-  $('#panel').innerHTML = [
+  const sum = [state.layer === 'lpmm' ? 'LPMM' : state.layer === 'refc' ? 'Radar' : 'Temperature', state.layer === 'lpmm' ? '' : seriesLabel(state.series), state.wind === 'off' ? '' : state.wind === 'barbs' ? 'Barbs' : 'Flow'].filter(Boolean).join(' · ');
+  $('#panel').classList.toggle('collapsed', !state.panelOpen);
+  $('#panel').innerHTML = `<button class="phead" id="ptog" aria-expanded="${state.panelOpen}" aria-controls="pbody"><b>Layers</b><span class="sum">${sum}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.4 15.4 12 10.8l4.6 4.6L18 14l-6-6-6 6z"/></svg></button><div class="pbody" id="pbody">` + [
     { id:'layer', label:'Layer', opts:[['lpmm','LPMM'],['refc','Radar'],['temp','Temperature']] },
     { id:'series', label:'Ensemble', opts:META.series.map(s => [s.id, s.id === 'mean' ? 'Mean' : s.label.replace('Member ', 'M')]), off: state.layer === 'lpmm' },
     { id:'wind', label:'Wind', opts:[['off','Off'],['barbs','Barbs'],['flow','Flow']] },
@@ -618,7 +631,8 @@ function renderPanel() {
     <details class="more" ${open ? 'open' : ''}><summary>Map style</summary>
       <div class="grp"><label for="op">Layer opacity</label><input type="range" id="op" min="0.3" max="1" step="0.05" value="${state.opacity}"></div>
       <div class="grp row"><label class="tog"><input type="checkbox" id="cty" ${state.counties ? 'checked' : ''}>Counties</label><label class="tog"><input type="checkbox" id="lbl" ${state.labels ? 'checked' : ''}>City labels</label></div>
-    </details>`;
+    </details></div>`;
+  $('#ptog').onclick = () => { state.panelOpen = !state.panelOpen; try { localStorage.setItem('stormcast.panel', state.panelOpen ? 'open' : 'closed'); } catch {} renderPanel(); };
   $('#panel').querySelectorAll('button[data-k]').forEach(b => b.onclick = () => set(b.dataset.k, b.dataset.v));
   $('#gif').onclick = exportGif;
   $('#op').oninput = e => { state.opacity = +e.target.value; mapReady && map.setPaintProperty('wx', 'raster-opacity', state.opacity); };
