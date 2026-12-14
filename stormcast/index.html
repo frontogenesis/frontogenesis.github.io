@@ -63,7 +63,7 @@ details.more summary::before{content:"▸ "}details.more[open] summary::before{c
 #legend .ticks{position:relative;height:15px;font:11px var(--mono);color:var(--muted)}
 #legend .ticks span{position:absolute;transform:translateX(-50%)}
 
-#readout{position:absolute;z-index:6;pointer-events:none;padding:7px 10px;font-size:13px;display:none;min-width:150px;line-height:1.35}
+#readout{position:absolute;z-index:8;pointer-events:none;padding:7px 10px;font-size:13px;display:none;min-width:150px;line-height:1.35}
 #readout b{font-weight:600}
 #readout .k{color:var(--muted);font-size:11.5px}
 #readout .v{font:500 13px var(--mono)}
@@ -108,6 +108,8 @@ details.more summary::before{content:"▸ "}details.more[open] summary::before{c
 #busy{display:none}
 .bar{height:3px;background:var(--chip);border-radius:2px;margin-top:5px;overflow:hidden}
 .bar i{display:block;height:100%;width:0;background:var(--accent)}
+#map .maplibregl-canvas-container.maplibregl-interactive{cursor:default}
+#map .maplibregl-canvas-container.maplibregl-interactive:active{cursor:grabbing}
 .maplibregl-ctrl-group{border-radius:10px!important;box-shadow:var(--shadow)!important}
 .maplibregl-ctrl-group button{width:36px;height:36px}
 
@@ -125,7 +127,10 @@ details.more summary::before{content:"▸ "}details.more[open] summary::before{c
   #panel.collapsed .phead svg{transform:none}
   #timeline{bottom:8px;flex-wrap:wrap}
   #now{flex-basis:100%;order:-1;display:flex;gap:8px;align-items:baseline}
-  #point{left:8px;right:8px;width:auto;top:auto;bottom:150px;max-height:50vh;overflow:auto}
+  #point{left:8px;right:8px;width:auto;top:auto;bottom:150px;max-height:40vh;overflow:auto;padding:8px 12px}
+  #point .sub{margin:4px 0 1px}
+  #pchart{height:84px}
+  .strip div{height:15px;font-size:10px}
 }
 </style>
 </head>
@@ -262,7 +267,7 @@ const polyMask = () => ({ type:'Feature', geometry:{ type:'Polygon', coordinates
 const fitPad = () => innerWidth > 900 ? { top:60, bottom:100, left:310, right:250 } : innerWidth > 760 ? { top:60, bottom:100, left:310, right:60 } : { top:60, bottom:160, left:20, right:20 };
 function initMap() {
   map = new maplibregl.Map({ container:'map', attributionControl:false, dragRotate:false, pitchWithRotate:false, minZoom:4.3, maxZoom:10, preserveDrawingBuffer:true,
-    bounds:[[B[0],B[1]],[B[2],B[3]]], fitBoundsOptions:{ padding:fitPad() }, maxBounds:[[B[0]-12,B[1]-12],[B[2]+12,B[3]+12]],
+    bounds:[[B[0],B[1]],[B[2],B[3]]], fitBoundsOptions:{ padding:fitPad() }, maxBounds:[[B[0]-12,B[1]-20],[B[2]+12,B[3]+12]],
     style:{ version:8, sources:{}, layers:[{ id:'bg', type:'background', paint:{ 'background-color':T.water } }] } });
   map.touchZoomRotate.disableRotation();
   map.addControl(new maplibregl.NavigationControl({ showCompass:false }), 'top-right');
@@ -282,11 +287,11 @@ function initMap() {
     mapReady = true; renderRaster();
   });
   map.on('render', drawOver);
-  map.on('movestart', () => flowReset = true);
+  map.on('movestart', () => { flowReset = true; $('#readout').style.display = 'none'; });
   map.on('moveend', () => flowReset = true);
   map.on('mousemove', e => readout(e.point, e.lngLat));
   map.on('mouseout', () => $('#readout').style.display = 'none');
-  map.on('click', e => { state.pin = { lon:e.lngLat.lng, lat:e.lngLat.lat }; renderPoint(); drawOver(); });
+  map.on('click', e => { state.pin = { lon:e.lngLat.lng, lat:e.lngLat.lat }; renderPoint(); drawOver(); keepPinVisible(); });
 }
 
 /* ---------- overlay: labels, barbs, pin ---------- */
@@ -397,6 +402,16 @@ function readout(pt, ll) {
 }
 
 /* ---------- point forecast ---------- */
+// On phones the point box covers the lower map. Slide the map up so the
+// tapped dot sits in the open space between the title card and the box.
+function keepPinVisible() {
+  if (innerWidth > 760 || !state.pin || !mapReady) return;
+  const stage = $('#stage').getBoundingClientRect(), box = $('#point').getBoundingClientRect();
+  const top = $('#brand').getBoundingClientRect().bottom - stage.top + 12, bottom = box.top - stage.top - 12;
+  const y = map.project([state.pin.lon, state.pin.lat]).y;
+  if (y >= top && y <= bottom) return;
+  map.panBy([0, y - (top + bottom) / 2], { duration: 300 });
+}
 function nearestCity(lon, lat) {
   let best, bd = 1e9;
   for (const c of cities) { const d = (c.lon - lon) ** 2 * Math.cos(lat * Math.PI / 180) ** 2 + (c.lat - lat) ** 2; if (d < bd) { bd = d; best = c; } }
@@ -434,7 +449,8 @@ function drawPointChart(rows, i) {
   const X = l => pl + l * (w - pl - pr) / (L - 1), Y = t => pt + (hi - t) * (h - pt - pb) / (hi - lo);
   const acc = '#b86a1a', ink = '#5d6876';
   const line = (r, sw, col) => `<polyline fill="none" stroke="${col}" stroke-width="${sw}" stroke-linejoin="round" points="${r.vals.map((x, l) => x ? `${X(l)},${Y(tOf(x.t[i]))}` : '').filter(Boolean).join(' ')}"/>`;
-  const step = hi - lo > 14 ? 5 : 2, grid = [];
+  // At least 14 px between labels, so the shorter phone chart doesn't overlap them.
+  const pxPerDeg = (h - pt - pb) / (hi - lo), step = [2, 5, 10, 20].find(d => d * pxPerDeg >= 14) || 20, grid = [];
   for (let t = Math.ceil(lo / step) * step; t <= hi; t += step) grid.push(`<line x1="${pl}" x2="${w - pr}" y1="${Y(t)}" y2="${Y(t)}" stroke="${ink}" stroke-opacity=".18"/><text x="${pl - 6}" y="${Y(t) + 4}" text-anchor="end">${t}</text>`);
   const ticks = Array.from({ length: L }, (_, l) => `<text x="${X(l)}" y="${h - 5}" text-anchor="middle">${fmtHour(validAt(l)).replace(' ', '')}</text>`);
   const m = rows[0].vals[state.lead], end = state.lead === L - 1;
