@@ -185,6 +185,36 @@
     align-items: center;
     justify-content: center;
   }
+.ph-panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px 20px; margin: 14px 0 28px; }
+.ph-panel .seg[hidden] { display: none; }
+.ph-note { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
+.ph-note b { display: inline-block; margin-right: 6px; padding: 1px 8px; border: 1px dashed var(--muted); border-radius: 999px; font-weight: 600; color: var(--ink); }
+.ph-now { margin: 14px 0 12px; font-size: 15px; }
+.ph-grid { display: grid; grid-template-columns: 118px repeat(8, minmax(0, 1fr)); gap: 3px; }
+.ph-head { text-align: center; font-size: 12px; line-height: 1.3; color: var(--muted); padding: 6px 2px; border-radius: 6px 6px 0 0; }
+.ph-head b { display: block; font-size: 14px; color: var(--ink); }
+.ph-head.now { background: var(--ink); color: #dbe4ee; }
+.ph-head.now b { color: #fff; }
+.ph-row { font-size: 13px; font-weight: 600; align-self: center; line-height: 1.3; }
+.ph-row small { display: block; white-space: nowrap; font-weight: 400; font-size: 12px; color: var(--muted); }
+.ph-cell { appearance: none; border: 0; border-radius: 4px; min-height: 46px; font: inherit; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; }
+.ph-cell.quiet { background: #f3f5f8; color: #7b8796; font-weight: 400; font-size: 13px; }
+.ph-cell:hover { box-shadow: inset 0 0 0 2px var(--accent-cool); }
+.ph-cell[aria-pressed="true"] { box-shadow: inset 0 0 0 3px var(--ink); }
+.ph-cell:focus-visible { outline: 2px solid var(--accent-cool); outline-offset: 2px; }
+.ph-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 12px 0 0; font-size: 12.5px; color: var(--muted); }
+.ph-legend span { display: inline-flex; align-items: center; gap: 7px; }
+.ph-legend i { width: 24px; height: 13px; border-radius: 3px; }
+.ph-how { margin-top: 12px; font-size: 13px; color: var(--muted); }
+.ph-how summary { cursor: pointer; font-weight: 600; color: var(--accent-cool); }
+.ph-how p { max-width: 46rem; margin: 8px 0 0; }
+@media (max-width: 640px) {
+  .ph-panel { padding: 14px 10px; }
+  .ph-grid { grid-template-columns: 58px repeat(8, minmax(0, 1fr)); gap: 2px; }
+  .ph-head span { display: none; }
+  .ph-row { font-size: 11.5px; } .ph-row small { font-size: 10px; letter-spacing: -0.02em; }
+  .ph-cell { font-size: 12px; padding: 0; min-height: 42px; } .ph-cell.quiet { font-size: 11px; }
+}
 </style>
 </head>
 <body>
@@ -230,6 +260,25 @@
     <img id="mapImg" src="" alt="regression map">
   </div>
   <div class="hint">Left/Right arrow keys step through lead time. Play auto-cycles Day 0-4 &rarr; 5-9 &rarr; 10-14 &rarr; 15-19 &rarr; 20-24.</div>
+
+  <h2 class="section-title">Regional heights after each VP phase</h2>
+  <p class="subtitle">How a region's 500 mb heights have averaged in the days after the VP center sat in each phase, compared with normal (meters). December-February, with El Niño and the long-term trend removed. Click a cell to load its map above.</p>
+  <div class="ph-panel" id="phPanel" hidden>
+    <div class="seg" id="phRegions" role="group" aria-label="Region"></div>
+    <p class="ph-note" id="phNote"></p>
+    <p class="ph-now" id="phNow"></p>
+    <div class="ph-grid" id="phGrid"></div>
+    <div class="ph-legend">
+      <span><i style="background:#8fbbdd"></i>Lower heights</span>
+      <span><i style="background:#eba597"></i>Higher heights</span>
+      <span><i style="background:#f3f5f8;border:1px solid var(--border)"></i>Within the range of chance</span>
+      <span><i style="box-shadow:inset 0 0 0 2px var(--ink)"></i>Map shown above</span>
+    </div>
+    <details class="ph-how">
+      <summary>How this was tested</summary>
+      <p id="phHow"></p>
+    </details>
+  </div>
 
   <div class="key">
     <h2>Map Key</h2>
@@ -369,21 +418,7 @@ const playBtn = document.getElementById("playBtn");
 const img = document.getElementById("mapImg");
 
 let playTimer = null;
-
-// Map NOAA PSL CORe VPM PC1/PC2 to the Wheeler-Hendon 8-phase diagram.
-// The CORe VPM file's PC1 has the opposite sign to RMM1 (correlation -0.79
-// over 1990-2026) and PC2 matches RMM2, so RMM1 = -PC1 and RMM2 = PC2.
-// Active when amplitude >= 1; phase is the 45-degree sector of
-// atan2(RMM2, RMM1), with phase 1 starting at 180 degrees, advancing
-// counterclockwise. Returns null when weak.
-function detectMJOPhase(pc1, pc2) {
-  const rmm1 = -pc1;
-  const rmm2 = pc2;
-  if (Math.hypot(rmm1, rmm2) < 1) return null;
-  const angleDeg = (Math.atan2(rmm2, rmm1) * 180 / Math.PI + 360) % 360;
-  const phase = Math.floor(((angleDeg - 180 + 360) % 360) / 45) + 1;
-  return `phase${phase}`;
-}
+const MAX_LABEL_AGE_DAYS = 5;  // an older VP center is not "current"
 
 async function init() {
   PHASES.forEach(([key, label]) => {
@@ -402,22 +437,23 @@ async function init() {
   const currentMonth = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"][now.getMonth()];
   monthSelect.value = MONTHS.includes(currentMonth) ? currentMonth : "july";
   try {
-    // BOM's RMM feed blocks automated access. This page uses NOAA PSL's
-    // CORe VPM (velocity-potential MJO index), fetched server-side into
-    // mjo-rmm.json by .github/workflows/fetch-mjo.yml.
-    const res = await fetch(`mjo-rmm.json?v=${Date.now()}`);
+    // Center of the MJO part of the 200 mb velocity potential, matched to the
+    // nearest of this page's eight regions by the daily tropical forcing run
+    // (misc/tropical_forcing/vp_center.py), the same way as the table below.
+    const res = await fetch(`/tropical_forcing/meta.json?v=${Date.now()}`);
     if (!res.ok) throw new Error(`status ${res.status}`);
-    const data = await res.json();
-    const phase = detectMJOPhase(data.pc1, data.pc2);
-    const sourceLabel = "NOAA CORe VPM";
-    if (phase) {
-      phaseSelect.value = phase;
-      mjoStatus.innerHTML = `Current MJO phase (${sourceLabel}, ${data.date}): <strong>${phaseSelect.options[phaseSelect.selectedIndex].textContent}</strong>`;
-    } else {
-      mjoStatus.innerHTML = `Current MJO signal is <strong>weak</strong> (inside unit circle, ${sourceLabel} ${data.date})`;
-    }
+    const data = (await res.json()).ecmwf;
+    const [date, lon, strength] = [data.vp_center_date, Number(data.vp_center_lon), Number(data.vp_center_strength)];
+    if (!date || now - new Date(`${date}T00:00Z`) > MAX_LABEL_AGE_DAYS * 864e5) throw new Error("no recent VP center");
+    const weak = strength < 1;
+    phaseSelect.value = `phase${data.vp_center_phase}`;
+    const place = phaseSelect.options[phaseSelect.selectedIndex].textContent;
+    const lonText = lon > 180 ? `${360 - lon}°W` : `${lon}°E`;
+    mjoStatus.innerHTML = `Current VP center (${date}): <strong>${lonText}, ${place}</strong>${weak ? " (weak)" : ""}`;
+    showPhases(weak ? null : Number(data.vp_center_phase), date, strength);
     mjoStatus.hidden = false;
   } catch {
+    showPhases(null, null, null);
     phaseSelect.value = "phase1";
   }
   update();
@@ -430,12 +466,95 @@ function update() {
   const month = monthSelect.value;
   const [start, end] = PENTADS[leadSlider.value];
   leadLabel.textContent = `Day ${start}-${end}`;
+  markCell();
   const startStr = String(start).padStart(2, "0");
   const endStr = String(end).padStart(2, "0");
   // Cache-bust: these filenames get overwritten in place whenever the
   // underlying data/boxes are regenerated, and browsers otherwise keep
   // showing old cached bytes for a URL that "hasn't changed."
   img.src = `z500_correlation_div200_${phase}_${month}_lead${startStr}-${endStr}d_${YEAR_RANGE}.png?v=${Date.now()}`;
+}
+
+// --- Regional heights after each VP phase ---
+// phase-heights.json is written by misc/climate/vp_phase_heights.py.
+const PHASE_PLACES = ["Americas, Africa", "W. Indian Ocean", "Indian Ocean", "Maritime Cont.", "W. Pacific", "Date Line", "E. Pacific", "E. Pacific, S. America"];
+const WINTER = ["december", "january", "february"];
+let ph = null, phRegion = "southcentral", phNow = null, phDate = null, phStrength = null, phInSeason = false;
+
+async function showPhases(phase, date, strength) {
+  phStrength = strength;
+  try {
+    const res = await fetch("phase-heights.json");
+    if (!res.ok) throw new Error(res.status);
+    ph = await res.json();
+  } catch { return; }
+  phDate = date;
+  // Today's phase only applies in the season the chart covers.
+  phInSeason = Boolean(date) && ["12", "01", "02"].includes(date.slice(5, 7));
+  if (phInSeason) phNow = phase;
+  const box = document.getElementById("phRegions");
+  Object.entries(ph.regions).forEach(([key, region]) => {
+    const button = document.createElement("button");
+    button.type = "button"; button.textContent = region.name; button.dataset.region = key;
+    button.addEventListener("click", () => { phRegion = key; drawPhases(); });
+    box.append(button);
+  });
+  box.hidden = Object.keys(ph.regions).length < 2;  // a picker needs two regions
+  document.getElementById("phPanel").hidden = false;
+  drawPhases();
+}
+function dateSpan(lead, last = lead) {
+  const day = (n) => new Date(Date.parse(phDate + "T00:00Z") + n * 864e5), opts = { month: "short", day: "numeric", timeZone: "UTC" };
+  const [a, b] = [day(PENTADS[lead][0]), day(PENTADS[last][1])];
+  return a.toLocaleDateString("en-US", opts) + "-" + (a.getUTCMonth() === b.getUTCMonth() ? b.getUTCDate() : b.toLocaleDateString("en-US", opts));
+}
+function heightColor(m) {
+  const t = Math.min(Math.abs(m) / 45, 1), from = [226, 232, 238], to = m < 0 ? [78, 143, 196] : [221, 110, 90];
+  return "rgb(" + from.map((c, i) => Math.round(c + (to[i] - c) * t)).join(",") + ")";
+}
+function drawPhases() {
+  const region = ph.regions[phRegion], grid = document.getElementById("phGrid"), signed = (m) => (m > 0 ? "+" : "") + Math.round(m);
+  document.querySelectorAll("#phRegions button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.region === phRegion)));
+  const el = (cls, html) => { const n = document.createElement("div"); n.className = cls; n.innerHTML = html; return n; };
+  grid.replaceChildren(el("", ""));
+  PHASE_PLACES.forEach((place, i) => grid.append(el("ph-head" + (phNow === i + 1 ? " now" : ""), "<b>" + (i + 1) + "</b><span>" + place + "</span>")));
+  PENTADS.forEach(([a, b], lead) => {
+    grid.append(el("ph-row", "Day " + a + "-" + b + (phNow ? "<small>" + dateSpan(lead) + "</small>" : "")));
+    region.m[lead].forEach((m, i) => {
+      const cell = document.createElement("button"), quiet = region.p[lead][i] >= 0.05;
+      cell.type = "button"; cell.className = "ph-cell" + (quiet ? " quiet" : ""); cell.textContent = signed(m);
+      cell.dataset.phase = "phase" + (i + 1); cell.dataset.lead = lead;
+      if (!quiet) cell.style.background = heightColor(m);
+      cell.setAttribute("aria-label", region.name + ", days " + a + "-" + b + " after phase " + (i + 1) + ": " + signed(m) + " meters" + (quiet ? ", within the range of chance" : ""));
+      cell.addEventListener("click", () => {
+        stopPlaying();
+        phaseSelect.value = cell.dataset.phase; leadSlider.value = lead;
+        if (!WINTER.includes(monthSelect.value)) monthSelect.value = "january";
+        update();
+        document.querySelector(".controls").scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+      grid.append(cell);
+    });
+  });
+  document.getElementById("phNote").innerHTML = region.box + (region.less ? ". <b>Less certain</b>This pattern narrowly missed the test that South-central passed." : ". The strongest and most repeatable signal of the regions tested.");
+  const now = document.getElementById("phNow");
+  if (phNow) {
+    const hits = region.m.map((row, lead) => ({ lead, m: row[phNow - 1], p: region.p[lead][phNow - 1] })).filter((c) => c.p < 0.05);
+    const runs = [];  // neighboring windows with the same sign read as one
+    hits.forEach((c) => {
+      const prev = runs[runs.length - 1];
+      if (prev && prev.last === c.lead - 1 && prev.m * c.m > 0) { prev.last = c.lead; if (Math.abs(c.m) > Math.abs(prev.m)) prev.m = c.m; } else runs.push({ lead: c.lead, last: c.lead, m: c.m });
+    });
+    const say = (c) => (c.m > 0 ? "above" : "below") + " normal " + dateSpan(c.lead, c.last) + " (" + (c.last > c.lead ? "up to" : "about") + " " + Math.abs(Math.round(c.m)) + " m)";
+    now.innerHTML = "<strong>Now in phase " + phNow + ".</strong> " + (hits.length ? region.name + " heights have tended to run " + runs.map(say).join(" and ") + "." : "Nothing after this phase stands out from chance for " + region.name + ".");
+  } else if (!phDate) now.innerHTML = "The current VP center is not available right now, so no phase is highlighted.";
+  else if (!phInSeason) now.innerHTML = "The table covers December-February, so no phase is highlighted now.";
+  else now.innerHTML = "<strong>The MJO part of the VP is weak right now</strong> (" + phStrength.toFixed(1) + " of its typical strength), so no phase is highlighted.";
+  document.getElementById("phHow").textContent = "The phase is the region above that is closest to the center of rising air in the MJO part of the 200 mb velocity potential. Each past day was labeled using only data up to that day, and only days with at least typical strength count. Averages cover " + ph.winters + " winters (1979-80 to 2024-25). Seven regions and three seasons were tested on winters that were not used to pick the strongest cells, and only the south-central U.S. in December-February clearly held up. The Southeast, Upper Midwest and Northeast fell just short (about a 1% chance of scoring that well by luck, which is less convincing after 21 tries), so they are marked less certain. Alaska, western Canada, the West Coast and the other seasons are not shown. Colored cells are larger than 95% of results when winters are shuffled; about 2 of 40 would be colored by chance. For scale, 5-day average heights in this region typically vary by about " + region.sd + " m, so these are tilts, not forecasts of any one event.";
+  markCell();
+}
+function markCell() {
+  document.querySelectorAll(".ph-cell").forEach((c) => c.setAttribute("aria-pressed", String(WINTER.includes(monthSelect.value) && c.dataset.phase === phaseSelect.value && c.dataset.lead === leadSlider.value)));
 }
 
 function stopPlaying() {
