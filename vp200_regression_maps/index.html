@@ -371,12 +371,13 @@ const img = document.getElementById("mapImg");
 let playTimer = null;
 
 // Map NOAA PSL CORe VPM PC1/PC2 to the Wheeler-Hendon 8-phase diagram.
-// VPM signs are adjusted to match RMM (PSL), so PC1/PC2 are used as
-// RMM1/RMM2. Active when amplitude >= 1; phase is the 45-degree sector of
+// The CORe VPM file's PC1 has the opposite sign to RMM1 (correlation -0.79
+// over 1990-2026) and PC2 matches RMM2, so RMM1 = -PC1 and RMM2 = PC2.
+// Active when amplitude >= 1; phase is the 45-degree sector of
 // atan2(RMM2, RMM1), with phase 1 starting at 180 degrees, advancing
 // counterclockwise. Returns null when weak.
 function detectMJOPhase(pc1, pc2) {
-  const rmm1 = pc1;
+  const rmm1 = -pc1;
   const rmm2 = pc2;
   if (Math.hypot(rmm1, rmm2) < 1) return null;
   const angleDeg = (Math.atan2(rmm2, rmm1) * 180 / Math.PI + 360) % 360;
