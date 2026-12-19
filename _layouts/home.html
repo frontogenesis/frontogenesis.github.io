@@ -52,6 +52,7 @@ layout: null
     }
     a { color: inherit; text-decoration: none; }
     img { display: block; max-width: 100%; }
+    [hidden] { display: none !important; }
 
     .site-header {
       position: sticky;
@@ -111,6 +112,20 @@ layout: null
     .site-nav a:hover {
       color: var(--ink);
       background: rgba(12, 21, 36, 0.04);
+    }
+    .site-nav .nav-auth {
+      margin-left: 8px;
+      padding: 7px 12px;
+      font: 500 14px/1.5 var(--sans);
+      color: var(--ink);
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .site-nav .nav-auth:hover {
+      background: #fff;
+      border-color: #c4cedb;
     }
 
     .hero {
@@ -247,7 +262,8 @@ layout: null
     }
     @media (max-width: 720px) {
       .card-grid { grid-template-columns: 1fr; }
-      .site-nav { display: none; }
+      .site-nav a:not(.nav-auth) { display: none; }
+      .site-nav .nav-auth { margin-left: 0; }
     }
 
     .tool-card {
@@ -329,6 +345,8 @@ layout: null
       <nav class="site-nav" aria-label="Primary">
         <a href="#diagnostics">Diagnostics</a>
         <a href="#forecasts">Forecasts</a>
+        <a class="nav-auth" id="sign-in" href="{{ '/sign-in/' | relative_url }}">Sign in</a>
+        <button class="nav-auth" id="sign-out" type="button" hidden>Sign out</button>
       </nav>
     </div>
   </header>
@@ -440,6 +458,31 @@ layout: null
     const onScroll = () => header.classList.toggle("is-scrolled", window.scrollY > 8);
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
+
+    // Signed-in visitors get extra cards. They live behind the sign-in, not in
+    // this page; the cookie read here only says whether it is worth asking.
+    // The sign-in system is in misc/site_auth.
+    const signIn = document.getElementById("sign-in");
+    const signOut = document.getElementById("sign-out");
+    async function addPrivateCards() {
+      if (!document.cookie.split("; ").includes("wp_signed_in=1")) return;
+      const reply = await fetch("/members/cards.html", { cache: "no-cache" });
+      if (!reply.ok) return;
+      document.querySelector("#forecasts .card-grid").insertAdjacentHTML("beforeend", await reply.text());
+      signIn.hidden = true;
+      signOut.hidden = false;
+    }
+    signOut.addEventListener("click", async () => {
+      signOut.disabled = true;
+      const body = "{}";
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
+      const hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+      const headers = { "content-type": "application/json", "x-amz-content-sha256": hash };
+      const reply = await fetch("/auth/logout", { method: "POST", headers, body }).catch(() => null);
+      if (reply && reply.ok) location.reload();
+      signOut.disabled = false;
+    });
+    addPrivateCards().catch(() => {});
   </script>
 </body>
 </html>
