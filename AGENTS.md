@@ -13,9 +13,8 @@ Live **weatherprogrammer.com** is **S3 + CloudFront**, not GitHub Pages alone.
 |------|------------|-------------|
 | Homepage, layouts, assets, static tools | this repo (`github_pages`) | Jekyll Pages deploy and/or `misc/site_publish/seed_site.sh` |
 | `tropical_forcing/`, `polar_vortex/`, `subseasonal/`, `seasonal/`, `fog/` | **`misc/<product>/site/`** (HTML) + Action outputs (PNGs/meta) | `python -m <product>.publish_pages --s3` from **misc** |
+| `vp200_regression_maps/` (Subseasonal Forcing; not in this repo) | **`misc/vp200_regression_maps/site/`**, maps from `misc/climate/vp200_lag_regression_maps.py` | `python -m vp200_regression_maps.publish_pages --s3` from **misc**. Its RMM badge reads the live `tropical_forcing/meta.json` |
 | `stormcast/index.html` (the interactive map page) | this repo | push to `main`: `.github/workflows/deploy-stormcast-page.yml` copies it to S3. Forecast data under `stormcast/` comes from the `data_science/stormcast` repo (`python -m stormcast upload`, or `scripts/launch_forecast.py --upload`) |
-| VP center label on `vp200_regression_maps/` | `misc/tropical_forcing/vp_center.py` | `ecmwf.vp_center_*` in the live `tropical_forcing/meta.json`, written by the daily tropical forcing run |
-| `vp200_regression_maps/phase-heights.json` | `misc/climate/vp_phase_heights.py` | committed here with the page; static |
 
 ## Hard rules
 
