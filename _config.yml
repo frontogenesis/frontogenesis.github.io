@@ -16,6 +16,10 @@ plugins:
 sass:
   quiet_deps: true
 
+# Notes for people and agents working on the repo, not site pages.
+exclude:
+  - AGENTS.md
+
 collections:
   posts:
     output: true
