@@ -14,6 +14,7 @@ Live **weatherprogrammer.com** is **S3 + CloudFront**, not GitHub Pages alone.
 | Homepage, layouts, assets, static tools | this repo (`github_pages`) | Jekyll Pages deploy and/or `misc/site_publish/seed_site.sh` |
 | `tropical_forcing/`, `polar_vortex/`, `subseasonal/`, `seasonal/`, `fog/` | **`misc/<product>/site/`** (HTML) + Action outputs (PNGs/meta) | `python -m <product>.publish_pages --s3` from **misc** |
 | `vp200_regression_maps/` (Subseasonal Forcing; not in this repo) | **`misc/vp200_regression_maps/site/`**, maps from `misc/climate/vp200_lag_regression_maps.py` | `python -m vp200_regression_maps.publish_pages --s3` from **misc**. Its RMM badge reads the live `tropical_forcing/meta.json` |
+| `vp200_monthly_regression_maps/` (Low Frequency Forcing; not in this repo) | **`misc/vp200_monthly_regression_maps/site/`**, maps from `misc/climate/vp200_monthly_regression_maps.py` | `python -m vp200_monthly_regression_maps.publish_pages --s3` from **misc** |
 | `sign-in/`, `members/` and the private pages (not in this repo) | **`misc/site_auth/`** | `python -m site_auth.deploy pages` from **misc**. The homepage only has the Sign in button and the code that loads the private cards. Never name the private pages or their cards in this public repo |
 | `stormcast/index.html` (the interactive map page) | this repo | push to `main`: `.github/workflows/deploy-stormcast-page.yml` copies it to S3. Forecast data under `stormcast/` comes from the `data_science/stormcast` repo (`python -m stormcast upload`, or `scripts/launch_forecast.py --upload`) |
 
